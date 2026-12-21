@@ -23,37 +23,14 @@ jobs:
           flutter-version: '3.50.3'
           channel: stable
           cache: true
-      - name: Create throwaway signing key (test install only)
+      - name: Throwaway signing key (test install only)
         run: |
-          keytool -genkeypair -v -keystore rc-release.jks -storepass rctestpass -keypass rctestpass \
-            -alias rc -keyalg RSA -keysize 2048 -validity 3650 \
+          keytool -genkeypair -v -keystore android/app/rc-release.jks \
+            -storepass rctestpass -keypass rctestpass -alias rc \
+            -keyalg RSA -keysize 2048 -validity 3650 \
             -dname "CN=Router Control Cloud, O=RouterControl, C=EG"
-          echo "storeFile=rc-release.jks" > android/key.properties
-          echo "storePassword=rctestpass" >> android/key.properties
-          echo "keyPassword=rctestpass" >> android/key.properties
-          echo "keyAlias=rc" >> android/key.properties
-          cp rc-release.jks android/app/ 2>/dev/null || true
-      - name: Configure signing in gradle
-        run: |
-          python3 - <<'PY'
-          import re,io
-          p='android/app/build.gradle.kts'
-          s=open(p).read()
-          s=s.replace('signingConfig = signingConfigs.getByName("debug")',
-            '''signingConfigs {
-            create("release") {
-                val props = java.util.Properties()
-                props.load(java.io.FileInputStream(rootProject.file("key.properties")))
-                storeFile = rootProject.file(props.getProperty("storeFile").replace("rc-release.jks","app/rc-release.jks"))
-                storePassword = props.getProperty("storePassword")
-                keyAlias = props.getProperty("keyAlias")
-                keyPassword = props.getProperty("keyPassword")
-            }
-        }
-        signingConfig = signingConfigs.getByName("release")''')
-          open(p,'w').write(s)
-          PY
-      - name: Build release APK
+          printf 'storeFile=rc-release.jks\nstorePassword=rctestpass\nkeyAlias=rc\nkeyPassword=rctestpass\n' > android/key.properties
+      - name: Build release APK (with log)
         run: |
           set -o pipefail
           ( flutter pub get && flutter build apk --release ) 2>&1 | tee build.log
