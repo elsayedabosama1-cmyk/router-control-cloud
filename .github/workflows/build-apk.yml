@@ -1,0 +1,59 @@
+name: build-apk
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source bundle if present
+        run: |
+          if [ -f source.zip ]; then unzip -q -o source.zip; fi
+          ls -la
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: Create throwaway signing key (test install only)
+        run: |
+          keytool -genkeypair -v -keystore rc-release.jks -storepass rctestpass -keypass rctestpass \
+            -alias rc -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=Router Control Cloud, O=RouterControl, C=EG"
+          echo "storeFile=rc-release.jks" > android/key.properties
+          echo "storePassword=rctestpass" >> android/key.properties
+          echo "keyPassword=rctestpass" >> android/key.properties
+          echo "keyAlias=rc" >> android/key.properties
+          cp rc-release.jks android/app/ 2>/dev/null || true
+      - name: Configure signing in gradle
+        run: |
+          python3 - <<'PY'
+          import re,io
+          p='android/app/build.gradle.kts'
+          s=open(p).read()
+          s=s.replace('signingConfig = signingConfigs.getByName("debug")',
+            '''signingConfigs {
+            create("release") {
+                val props = java.util.Properties()
+                props.load(java.io.FileInputStream(rootProject.file("key.properties")))
+                storeFile = rootProject.file(props.getProperty("storeFile").replace("rc-release.jks","app/rc-release.jks"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+        signingConfig = signingConfigs.getByName("release")''')
+          open(p,'w').write(s)
+          PY
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc-control-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
