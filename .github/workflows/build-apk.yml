@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -51,8 +53,22 @@ jobs:
         signingConfig = signingConfigs.getByName("release")''')
           open(p,'w').write(s)
           PY
-      - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Build release APK
+        run: |
+          set -o pipefail
+          ( flutter pub get && flutter build apk --release ) 2>&1 | tee build.log
+      - name: Publish artifact and log into the repo
+        if: always()
+        run: |
+          git config user.name "rc-build"
+          git config user.email "rc-build@users.noreply.github.com"
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-release.apk out/ 2>/dev/null || echo "no apk produced" > out/MISSING.txt
+          tail -n 400 build.log > out/build-log.txt 2>/dev/null || true
+          sha256sum out/app-release.apk > out/app-release.apk.sha256 2>/dev/null || true
+          git add -f out
+          git commit -m "build artifact $(date -u +%FT%TZ)" || echo "nothing to commit"
+          git push origin HEAD:refs/heads/artifact --force
       - uses: actions/upload-artifact@v4
         with:
           name: rc-control-apk
