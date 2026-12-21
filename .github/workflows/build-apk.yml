@@ -30,6 +30,12 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 3650 \
             -dname "CN=Router Control Cloud, O=RouterControl, C=EG"
           printf 'storeFile=rc-release.jks\nstorePassword=rctestpass\nkeyAlias=rc\nkeyPassword=rctestpass\n' > android/key.properties
+      - name: Raise Gradle memory (R8 needs metaspace)
+        run: |
+          grep -v '^org.gradle.jvmargs' android/gradle.properties > gp.tmp || true
+          mv gp.tmp android/gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=2g -XX:+UseSerialGC' >> android/gradle.properties
+          cat android/gradle.properties
       - name: Build release APK (with log)
         run: |
           set -o pipefail
