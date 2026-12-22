@@ -52,7 +52,21 @@ jobs:
           git add -f out
           git commit -m "build artifact $(date -u +%FT%TZ)" || echo "nothing to commit"
           git push origin HEAD:refs/heads/artifact --force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rc-control-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+      # مفيش Actions artifact هنا بقصد: تخزين الـartifacts بياكل من حصة الحساب وبيوقف البناء.
+      # الـAPK بيتنشر كـrelease asset (مش بيتحسب على حصة الـactions)، ونسخة اللوج على فرع artifact.
+      - name: Publish APK as a release asset
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$APK" ]; then echo "no apk produced; skipping release upload"; exit 0; fi
+          gh release view rc-control-latest >/dev/null 2>&1 || gh release create rc-control-latest --title "Router Control Cloud (latest CI build)" --notes "آخر بناء من CI. الملف المرفق هو APK موقّع بمفتاح الاختبار المولّد داخل الـworkflow." --prerelease
+          cp "$APK" rc-control-arm64.apk
+          gh release upload rc-control-latest rc-control-arm64.apk --clobber
+          {
+            echo "### RC Control APK"
+            echo "- Asset: rc-control-arm64.apk"
+            echo "- Size: $(stat -c%s rc-control-arm64.apk) bytes"
+            echo "- SHA-256: $(sha256sum rc-control-arm64.apk | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
